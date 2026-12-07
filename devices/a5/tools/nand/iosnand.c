@@ -49,7 +49,7 @@
 #define META_LEN        (3 * PPN_CHUNK + PPN_META_OFF + 16)     /* through chunk 3's metadata */
 #define FIRST_BLOCK     1       /* block 0: boot pages on CAU0, retired on CAU1 */
 
-#ifdef PPN_A6X
+#if defined(PPN_A6X) || defined(PPN_P103)
 #define LWVM_CHUNK      (32ull << 20)       /* 32 GB disk: 1024 map entries of 32 MiB */
 #else
 #define LWVM_CHUNK      (16ull << 20)

@@ -71,9 +71,10 @@ fi
 # The template is the iPad mini's.  On the iPad 4 there are no buttons yet (no volume/power handling) and poweroff
 # hangs (the A6X has no power-off handler), so say what does work there instead.
 case "$(cat /proc/device-tree/compatible 2>/dev/null)" in
-*ipad3,5*)
-    awk '
-        /^Welcome to Alpine on Apple/ { print "Welcome to Alpine on Apple iPad 4th gen (P102AP / S5L8955X)."; next }
+*ipad3,5*|*ipad3,6*)
+    m="P102AP"; case "$(cat /proc/device-tree/compatible 2>/dev/null)" in *ipad3,6*) m="P103AP" ;; esac
+    awk -v m="$m" '
+        /^Welcome to Alpine on Apple/ { print "Welcome to Alpine on Apple iPad 4th gen (" m " / S5L8955X)."; next }
         /^  (poweroff|volume buttons|power button)/ { next }
         { print }
         END {
@@ -271,6 +272,15 @@ if [ "$BOARD" = k93 ]; then
     else
         msg "K93: touch -- not started (no /dev/hx-touch, K93.mtprops or mtcal.bin)"
     fi
+elif [ "$BOARD" = p103 ]; then
+    # iPad 4 Wi-Fi + Cellular: the P102's digitizer preset (z2-boot -J) with the P103's own firmware file,
+    # P103.mtprops (the iPad's /usr/share/firmware/multitouch/P103.mtprops), and its panel's mtcal.bin.
+    if [ -x /sbin/z2-boot ] && [ -s /lib/firmware/mtcal.bin ] && [ -s /lib/firmware/P103.mtprops ]; then
+        setsid /sbin/z2-boot -J -c /lib/firmware/mtcal.bin /lib/firmware/P103.mtprops >/tmp/z2boot.log 2>&1 </dev/null &
+        msg "P103: touch -- z2-boot -J started (/tmp/z2boot.log)"
+    else
+        msg "P103: touch -- no /lib/firmware/P103.mtprops or mtcal.bin, not started"
+    fi
 elif [ "$BOARD" = p102 ]; then
     # iPad 4 (A6X, Z2F13,3): z2-boot -J is the preset (P102.mtprops, execute 0x10001800, PMU GPIO0 clock,
     # download pin high after execute); the firmware comes from the iPad's own P102.mtprops.
@@ -308,14 +318,14 @@ if command -v fbkeyboard >/dev/null 2>&1; then
     done
     # iPad 4: the framebuffer is landscape and fbcon runs rotated (fbcon=rotate:1), so the keyboard needs -r 1.
     rot=
-    case "$(cat /proc/device-tree/compatible 2>/dev/null)" in *ipad3,5*) rot="-r 1" ;; esac
+    case "$(cat /proc/device-tree/compatible 2>/dev/null)" in *ipad3,5*|*ipad3,6*) rot="-r 1" ;; esac
     if [ -n "$ts" ] && [ -n "$font" ]; then
         # For `desktop`, which stops it while X owns the framebuffer and
         # starts it again, the same way, when the session ends -- and for touchd, which starts it on the
         # first three-finger hold.
         echo "-d $ts -f $font $rot" > /run/fbkeyboard.args
         case "$(cat /proc/device-tree/compatible 2>/dev/null)" in
-        *ipad3,5*)
+        *ipad3,5*|*ipad3,6*)
             # iPad 4: hidden at boot; three fingers held toggle it (touchd)
             msg "P102: fbkeyboard ready on $ts, hidden (three fingers held show it)"
             ;;
@@ -334,7 +344,7 @@ fi
 # the normal 1686 draws ~460 mA more), the next touch restores it.  Three fingers held still for 0.8 s toggle the
 # on-screen keyboard (svkbd in X, fbkeyboard on the console).  tools/p102/touchd.c; waits for the digitizer.
 case "$(cat /proc/device-tree/compatible 2>/dev/null)" in
-*ipad3,5*)
+*ipad3,5*|*ipad3,6*)
     if [ -x /sbin/touchd ]; then
         setsid /sbin/touchd >/tmp/touchd.log 2>&1 </dev/null &
         msg "P102: touchd (idle dim 30 s, 3-finger keyboard toggle)"
@@ -483,7 +493,7 @@ if [ "$(cascadia-board 2>/dev/null)" = k93 ]; then
         /bin/peek w 3f10302c 4 >/dev/null 2>&1
     }
     trap 'k93_bite; p105_down "restarting (back to iOS)" reboot' TERM
-elif [ "$(cascadia-board 2>/dev/null)" = p102 ]; then
+elif [ "$(cascadia-board 2>/dev/null)" = p102 ] || [ "$(cascadia-board 2>/dev/null)" = p103 ]; then
     trap 'p105_down "restarting" reboot' TERM
 else
     trap 'p105_down "no restart on this iPad yet -- powering off instead" poweroff' TERM

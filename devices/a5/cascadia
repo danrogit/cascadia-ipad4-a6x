@@ -65,15 +65,26 @@ case "$BOARD" in
           BOARD_LOADER_FLAGS="-DCASCADIA_A6X -DFB_TEXT_W=1536 -DFB_TEXT_H=2048 -DFB_TEXT_STRIDE=8192 -DFB_TEXT_SCANOUT=0xBDB00000u"
           [ "${MARK:-0}" = 1 ] && BOARD_LOADER_FLAGS="$BOARD_LOADER_FLAGS -DCASCADIA_MARK"
           [ "${KEEPWDT:-0}" = 1 ] && BOARD_LOADER_FLAGS="$BOARD_LOADER_FLAGS -DCASCADIA_KEEPWDT" ;;
+    # The P103 is the P102's SoC, panel and scanout (iBoot's framebuffer at 0xBDB00000 here too); its own
+    # device tree and config fragment (sensors, speakers, the SGX554 variant; NAND off), the P102's tools.
+    # docs/research/p103-status.md says what works.
+    p103) BOARD_MODEL="iPad3,6"; BOARD_DESC="iPad 4 Wi-Fi + Cellular (iPad3,6, A6X)"
+          BOARD_FW="$ROOT/build/firmware"; BOARD_KEEP="$ROOT/build/keep"
+          BOARD_CONFIG_FRAGMENT="config/p103ap.config"; BOARD_CONFIG_EXTRA=""
+          BOARD_LOADER_FLAGS="-DCASCADIA_A6X -DFB_TEXT_W=1536 -DFB_TEXT_H=2048 -DFB_TEXT_STRIDE=8192 -DFB_TEXT_SCANOUT=0xBDB00000u"
+          [ "${MARK:-0}" = 1 ] && BOARD_LOADER_FLAGS="$BOARD_LOADER_FLAGS -DCASCADIA_MARK"
+          [ "${KEEPWDT:-0}" = 1 ] && BOARD_LOADER_FLAGS="$BOARD_LOADER_FLAGS -DCASCADIA_KEEPWDT" ;;
     k93)  BOARD_MODEL="iPad2,1"; BOARD_DESC="iPad 2 Wi-Fi (iPad2,1)"
           BOARD_FW="$ROOT/build/k93/firmware"; BOARD_KEEP="$ROOT/build/k93/keep"
           BOARD_CONFIG_FRAGMENT=""; BOARD_CONFIG_EXTRA="config/k93ap.config"
           # landscape 1024x768 scanout; the stack below the kernel at
           # 0x80008000, not inside it (docs/k93-bringup.md)
           BOARD_LOADER_FLAGS="-DBOARD_K93 -DFB_TEXT_W=1024 -DFB_TEXT_H=768 -DFB_TEXT_STRIDE=4096 -DBOOT_STACK_TOP=0x80007000" ;;
-    *) printf 'error: unknown BOARD=%s (p105, k93 or p102)\n' "$BOARD" >&2; exit 1 ;;
+    *) printf 'error: unknown BOARD=%s (p105, k93, p102 or p103)\n' "$BOARD" >&2; exit 1 ;;
 esac
 export BOARD_CONFIG_FRAGMENT BOARD BOARD_MODEL BOARD_FW BOARD_KEEP
+# The iPad 4 boards (A6X): what they share, apart from their device trees.
+is_a6x() { [ "$BOARD" = p102 ] || [ "$BOARD" = p103 ]; }
 
 say()  { printf '==> %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
@@ -623,7 +634,7 @@ make_overlay() {
     OVL="$ROOT/build/overlay"
     rm -rf "$OVL"; mkdir -p "$OVL"
     if [ "$BOARD" = k93 ]; then make_overlay_k93; else make_overlay_p105; fi
-    if [ "$BOARD" = p102 ]; then make_overlay_p102; fi
+    if is_a6x; then make_overlay_p102; fi
     make_overlay_common
 }
 
@@ -929,10 +940,11 @@ cmd_build() {
     # The NAND, read-only: nandctl pokes the PPN chips, iosnand serves iOS's
     # partitions as block devices (`ios mount`).  docs/research/p105-nand.md.
     nand_def=""; [ "$BOARD" = p102 ] && nand_def="-DPPN_A6X"     # 4 CAUs x 2088 blocks x 128 pages, 4-byte rows
+    [ "$BOARD" = p103 ] && nand_def="-DPPN_P103"                  # 4 CAUs x 1056 blocks x 256 pages (read side only)
     in_docker "arm-linux-gnueabihf-gcc -static -Os $nand_def -D_FILE_OFFSET_BITS=64 -o build/initramfs-root/sbin/nandctl tools/nand/nandctl.c tools/nand/ppn.c && arm-linux-gnueabihf-gcc -static -O2 $nand_def -D_FILE_OFFSET_BITS=64 -o build/initramfs-root/sbin/iosnand tools/nand/iosnand.c tools/nand/ppn.c"
     [ -s "$ROOT/build/initramfs-root/sbin/iosnand" ] || fail "iosnand did not build"
     note "ok: /sbin/nandctl, /sbin/iosnand (static ARM)"
-    if [ "$BOARD" = p102 ]; then
+    if is_a6x; then
         # the A6X's own z2-boot (Z2F13,3: -J preset); the generic one is the A5 boards'
         in_docker "arm-linux-gnueabihf-gcc -static -Os -o build/initramfs-root/sbin/z2-boot tools/p102/z2-boot.c"
         # the A6X's buttons: Home is Meta for Phosh, the volume keys set the backlight
@@ -940,6 +952,10 @@ cmd_build() {
         # touchd: idle dim and the three-finger hold that toggles the keyboard
         in_docker "arm-linux-gnueabihf-gcc -static -Os -Wall -o build/initramfs-root/sbin/touchd tools/p102/touchd.c"
         [ -s "$ROOT/build/initramfs-root/sbin/touchd" ] || fail "touchd did not build"
+        note "ok: /sbin/z2-boot (A6X), /sbin/p105-keys (A6X), /sbin/touchd (static ARM)"
+    fi
+    # The P102's NAND writers: its geometry only.  The P103's NAND (another geometry) is read-only here.
+    if [ "$BOARD" = p102 ]; then
         # sftlstore/sftlbd: the persistent store and the NAND block device, one SFTL superblock iOS accepts
         in_docker "arm-linux-gnueabihf-gcc -static -O2 -DPPN_A6X -D_FILE_OFFSET_BITS=64 -o build/initramfs-root/sbin/sftlstore tools/nand/sftlstore.c tools/nand/ppn.c && arm-linux-gnueabihf-gcc -static -O2 -DPPN_A6X -D_FILE_OFFSET_BITS=64 -o build/initramfs-root/sbin/sftlbd tools/nand/sftlbd.c tools/nand/ppn.c"
         [ -s "$ROOT/build/initramfs-root/sbin/sftlstore" ] || fail "sftlstore did not build"
@@ -967,7 +983,7 @@ cmd_build() {
     # copies the overlay layer to the DTB's initrd, so the layer would never be
     # unpacked.  Fold it into the kernel's own initramfs instead (firmware, ssh
     # key, calibration), as this board always shipped them.
-    if [ "$BOARD" = p102 ]; then
+    if is_a6x; then
         cp -a "$ROOT/build/overlay/." "$ROOT/build/initramfs-root/"
         note "ok: iPad 4: the local layer folded into the initramfs (no overlay copy on this loader)"
     fi
@@ -1240,6 +1256,18 @@ host_tool() {
         *)      fail "no host-side '$1' for $(uname -s) -- macOS and Linux only" ;;
     esac
 }
+
+# The P103 (iPad 4 Wi-Fi + Cellular): no NAND install, no prebuilt release of its own; its boot chain is
+# not ported yet (docs/research/p103-status.md).
+if [ "$BOARD" = p103 ]; then
+    case "${1:-}" in
+        get|install|uninstall|nand-volume)
+            fail "./cascadia p103 $1: not on the P103 (the NAND install and the releases are the iPad mini's) -- ./cascadia p103 rootfs, build; docs/research/p103-status.md" ;;
+        firmware)
+            fail "./cascadia p103 firmware: the P103's boot chain is not ported yet (docs/research/p103-status.md); its firmware files come from the iPad's own iOS" ;;
+        dev) case "${2:-}" in release|promote) fail "./cascadia p103 dev $2: the releases are the iPad mini's" ;; esac ;;
+    esac
+fi
 
 # The iPad mini's own: its prebuilt releases, its NAND install, its app.  The
 # iPad 2 builds its kernel here and keeps Linux on its NAND its own way

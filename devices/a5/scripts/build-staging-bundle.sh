@@ -17,7 +17,7 @@ CC=arm-linux-gnueabihf-gcc
 OBJCOPY=arm-linux-gnueabihf-objcopy
 BOARD="${BOARD:-p105ap}"
 BOARD_CFLAGS=""
-if [ "$BOARD" = p102 -o "$BOARD" = p102ap ]; then
+if [ "$BOARD" = p102 -o "$BOARD" = p102ap -o "$BOARD" = p103 -o "$BOARD" = p103ap ]; then
     BOARD_CFLAGS="-DCASCADIA_A6X -DFB_TEXT_W=1536 -DFB_TEXT_H=2048 -DFB_TEXT_STRIDE=8192 -DFB_TEXT_SCANOUT=0xBDB00000u"
 fi
 

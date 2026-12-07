@@ -22,6 +22,17 @@
 #define PPN_ROW_PAGE_BITS       7
 #define PPN_ROW_CAU_SHIFT       19
 #define PPN_DISK_BYTES          32000000000ull
+#elif defined(PPN_P103)
+/* iPad 4 Wi-Fi + Cellular (p103ap), 32 GB: 4 CAUs per package, 1056 blocks per CAU, 256 pages per block of
+ * 16 KiB (+ 64 bytes of metadata); ADT page-address bits 8, block bits 11, so row = page | block << 8 |
+ * cau << 19.  Measured read-only from Linux; the LwVM header gives 32,000,000,000 bytes.  Read side only:
+ * the P102's writers (sftlstore, sftlbd) are not built for it. */
+#define PPN_CAUS                4
+#define PPN_BLOCKS              1056
+#define PPN_PAGES               256
+#define PPN_ROW_PAGE_BITS       8
+#define PPN_ROW_CAU_SHIFT       19
+#define PPN_DISK_BYTES          32000000000ull
 #else
 #define PPN_CAUS                2
 #define PPN_BLOCKS              1064
